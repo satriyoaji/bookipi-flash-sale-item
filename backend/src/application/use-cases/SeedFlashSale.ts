@@ -1,9 +1,9 @@
-import { IFlashSaleRepository } from '../../domain/repositories/IFlashSaleRepository';
-import { IPurchaseRepository } from '../../domain/repositories/IPurchaseRepository';
-import { IStockService } from '../services/StockService';
-import { FlashSale } from '../../domain/entities/FlashSale';
-import { getRedisClient } from '../../config/redis';
-import { logger } from '../../shared/utils/logger';
+import { IFlashSaleRepository } from "../../domain/repositories/IFlashSaleRepository";
+import { IPurchaseRepository } from "../../domain/repositories/IPurchaseRepository";
+import { IStockService } from "../services/StockService";
+import { FlashSale } from "../../domain/entities/FlashSale";
+import { getRedisClient } from "../../config/redis";
+import { logger } from "../../shared/utils/logger";
 
 export interface SeedFlashSaleInput {
   productName: string;
@@ -40,7 +40,7 @@ export class SeedFlashSale {
 
     logger.info(
       { saleId: sale.id, totalStock: input.totalStock },
-      'Flash sale seeded and stock initialized in Redis',
+      "Flash sale seeded and stock initialized in Redis",
     );
 
     return sale;
@@ -48,7 +48,7 @@ export class SeedFlashSale {
 
   private async clearStaleRedisKeys(): Promise<void> {
     const redis = getRedisClient();
-    const patterns = ['flash:*', 'purchase:result:*', 'ratelimit:*'];
+    const patterns = ["flash:*", "purchase:result:*", "fastify-rate-limit-*"];
     for (const pattern of patterns) {
       const keys = await redis.keys(pattern);
       if (keys.length > 0) {

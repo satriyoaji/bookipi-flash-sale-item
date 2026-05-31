@@ -109,12 +109,12 @@ curl -X POST http://localhost:4000/api/v1/admin/sale \
   -d "{\"productName\":\"Limited Edition Drop\",\"totalStock\":100,\"startTime\":\"$NOW\",\"endTime\":\"$END\"}"
 
 # 4. Open the frontend
-open http://localhost:3000
+open http://localhost:3030
 ```
 
 **Useful endpoints once running:**
 
-- Frontend: <http://localhost:3000>
+- Frontend: <http://localhost:3030>
 - API + Swagger docs: <http://localhost:4000/docs>
 - RabbitMQ Management UI: <http://localhost:15672> (guest / guest)
 

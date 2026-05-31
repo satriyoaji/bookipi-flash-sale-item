@@ -1,0 +1,50 @@
+# Lightweight infrastructure for running `npm run test:integration` locally.
+# Brings up only the backing services on alternate ports so it won't clash
+# with a running `docker-compose up` stack.
+#
+#   docker-compose -f docker-compose.test.yml up -d
+#   cd backend && RUN_INTEGRATION=1 \
+#     MONGO_URI=mongodb://localhost:27018/flashsale_test \
+#     REDIS_URL=redis://localhost:6380 \
+#     RABBITMQ_URL=amqp://guest:guest@localhost:5673 \
+#     npm run test:integration
+services:
+  mongodb-test:
+    image: mongo:7
+    ports: ["27018:27017"]
+    networks: [flash-test-net]
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis-test:
+    image: redis:7-alpine
+    ports: ["6380:6379"]
+    command: redis-server --maxmemory 256mb --maxmemory-policy noeviction
+    networks: [flash-test-net]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq-test:
+    image: rabbitmq:3-management-alpine
+    ports:
+      - "5673:5672"
+      - "15673:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    networks: [flash-test-net]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+networks:
+  flash-test-net:
+    driver: bridge

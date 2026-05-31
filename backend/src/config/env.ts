@@ -29,7 +29,7 @@ const envSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(10000),
 
-  CORS_ORIGIN: z.string().min(1).default('http://localhost:3000'),
+  CORS_ORIGIN: z.string().min(1).default('http://localhost:3030'),
 });
 
 export type Env = z.infer<typeof envSchema>;
