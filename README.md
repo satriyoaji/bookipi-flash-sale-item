@@ -467,4 +467,4 @@ flash-sale-system/
 - **Manual ack + idempotent upsert in the worker.** A message is only acknowledged after the MongoDB write succeeds; retries can't duplicate because the write is an upsert on `{ saleId, userId }`. Exhausted retries dead-letter the message *and* roll back Redis.
 - **Fastify over Express.** Built-in JSON-schema validation and serialization plus higher throughput suit a latency-sensitive hot path.
 - **TailwindCSS over a component kit.** A bespoke, high-energy dark UI with a hero countdown is easier to craft precisely with utilities than to fight a heavy component library's theme.
-```
+
