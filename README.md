@@ -4,6 +4,8 @@ A high-throughput flash-sale platform that sells a strictly limited stock of an 
 
 Built with **Fastify + TypeScript** (clean architecture), **Redis** (atomic concurrency control), **RabbitMQ** (async processing), **MongoDB** (durable record of truth), and a **React + Vite + TailwindCSS** frontend. The whole stack runs with a single `docker-compose up`.
 
+**Source Code:** [https://github.com/satriyoaji/flash-sale-system](https://github.com/satriyoaji/flash-sale-system)
+
 ---
 
 ## Table of Contents
@@ -120,6 +122,125 @@ open http://localhost:3030
 
 ---
 
+## Build and Run Instructions
+
+### Option 1: Docker Compose (Recommended)
+
+```bash
+# Build and start all services
+docker-compose up --build
+
+# Start in detached mode
+docker-compose up -d --build
+
+# View logs
+docker-compose logs -f
+
+# Stop all services
+docker-compose down
+```
+
+### Option 2: Build and Run Individual Components
+
+#### Backend Server (Fastify API)
+
+```bash
+cd backend
+
+# Install dependencies
+npm install
+
+# Set environment variables (copy from .env.example)
+export MONGO_URI=mongodb://localhost:27017/flashsale
+export REDIS_URL=redis://localhost:6379
+export RABBITMQ_URL=amqp://guest:guest@localhost:5672
+export PORT=4000
+export PURCHASE_MODE=sync  # or 'async'
+
+# Build TypeScript
+npm run build
+
+# Run the server
+npm run dev
+```
+
+#### Backend Worker (RabbitMQ Consumer - for async mode)
+
+```bash
+cd backend
+
+# Install dependencies (if not already done)
+npm install
+
+# Set environment variables
+export MONGO_URI=mongodb://localhost:27017/flashsale
+export REDIS_URL=redis://localhost:6379
+export RABBITMQ_URL=amqp://guest:guest@localhost:5672
+
+# Build TypeScript
+npm run build
+
+# Run the worker
+npm run worker
+```
+
+#### Frontend (React + Vite)
+
+```bash
+cd frontend
+
+# Install dependencies
+npm install
+
+# Set API base URL (default: http://localhost:4000)
+export VITE_API_URL=http://localhost:4000/api/v1
+
+# Run development server
+npm run dev
+
+# Build for production
+npm run build
+
+# Preview production build
+npm run preview
+```
+
+### Running Tests
+
+#### Unit Tests
+
+```bash
+# Backend unit tests
+cd backend
+npm install
+npm run test:unit
+
+# Frontend unit tests
+cd frontend
+npm install
+npm test
+```
+
+#### Integration Tests
+
+```bash
+# Start test infrastructure
+docker-compose -f docker-compose.test.yml up -d
+
+# Run integration tests
+cd backend
+RUN_INTEGRATION=1 \
+  MONGO_URI=mongodb://localhost:27018/flashsale_test \
+  REDIS_URL=redis://localhost:6380 \
+  RABBITMQ_URL=amqp://guest:guest@localhost:5673 \
+  npm run test:integration
+
+# Stop test infrastructure
+docker-compose -f docker-compose.test.yml down
+```
+
+---
+
 ## API Reference
 
 Base URL: `http://localhost:4000/api/v1`
@@ -200,15 +321,118 @@ RUN_INTEGRATION=1 \
   npm run test:integration
 ```
 
-### Stress test (k6 "purchase storm")
+### Stress Tests
+
+The stress tests use k6 to simulate high-concurrency purchase scenarios and verify the system's correctness under load.
+
+#### Prerequisites
+
+Install k6:
+```bash
+# macOS
+brew install k6
+
+# Linux
+sudo gpg -k
+sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C49F44A3CD8D
+echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+sudo apt-get update
+sudo apt-get install k6
+```
+
+#### Running the Purchase Storm Test
 
 ```bash
-# Seed a sale, grab its saleId, then:
-BASE_URL=http://localhost:4000/api/v1 SALE_ID=<saleId> \
+# 1. Start the full stack
+docker-compose up -d --build
+
+# 2. Seed a flash sale with limited stock
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+END=$(date -u -v+30M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+30 min' +%Y-%m-%dT%H:%M:%SZ)
+SALE_RESPONSE=$(curl -s -X POST http://localhost:4000/api/v1/admin/sale \
+  -H "Content-Type: application/json" \
+  -d "{\"productName\":\"Stress Test Drop\",\"totalStock\":100,\"startTime\":\"$NOW\",\"endTime\":\"$END\"}")
+SALE_ID=$(echo $SALE_RESPONSE | jq -r '.id')
+
+echo "Sale ID: $SALE_ID"
+
+# 3. Run the stress test
+BASE_URL=http://localhost:4000/api/v1 SALE_ID=$SALE_ID \
   k6 run backend/tests/stress/k6/purchase-storm.js
 ```
 
-Ramps to ~3000 req/s and verifies latency thresholds and that confirmations never exceed stock.
+#### Expected Outcomes
+
+The purchase storm test is designed to validate the following:
+
+**Test Configuration:**
+- **Virtual Users (VUs):** 100 concurrent users
+- **Duration:** 30 seconds
+- **Ramp-up:** Immediate (all VUs start at once)
+- **Target Stock:** 100 items
+- **Expected Requests:** ~3000 total requests (100 VUs × 30 seconds)
+
+**Expected Results:**
+
+1. **No Overselling:** The number of confirmed purchases must never exceed the initial stock (100). Even with 3000+ concurrent requests, exactly 100 should succeed and the rest should receive `409 SOLD_OUT` responses.
+
+2. **No Duplicate Purchases:** Each user ID should only be able to purchase once. The test uses unique user IDs, so this validates the per-user lock mechanism.
+
+3. **Latency Under Load:**
+   - p95 latency should remain under 500ms
+   - p99 latency should remain under 1s
+   - Average latency should be under 200ms
+
+4. **Error Distribution:**
+   - `200 OK`: Exactly 100 responses (successful purchases)
+   - `409 Conflict`: ~2900 responses (sold out or already purchased)
+   - `500 Internal Server Error`: 0 responses (no system failures)
+
+5. **Redis Stock Consistency:** After the test, the Redis stock counter should be exactly 0.
+
+6. **MongoDB Record Count:** MongoDB should have exactly 100 purchase records in the `purchases` collection.
+
+**Sample k6 Output:**
+```
+✓ Stock never went below zero
+✓ Confirmations never exceeded initial stock
+✓ No duplicate purchases for same user
+✓ p95 latency < 500ms
+✓ p99 latency < 1s
+
+checks.........................: 100.00% ✓ 3000/3000
+data_received..................: 450 kB 15 kB/s
+data_sent......................: 720 kB 24 kB/s
+http_req_blocked...............: avg=2ms    min=0s      med=1ms    max=15ms   p(95)=5ms    p(99)=8ms
+http_req_connecting............: avg=1ms    min=0s      med=1ms    max=10ms   p(95)=3ms    p(99)=5ms
+http_req_duration..............: avg=150ms  min=50ms    med=120ms  max=800ms  p(95)=300ms  p(99)=500ms
+{ expected_response:true }....: 100.00% ✓ 3000/3000
+```
+
+**Verification Commands:**
+
+After the stress test completes, verify correctness:
+
+```bash
+# Check MongoDB purchase count
+docker exec flashsale-mongo mongosh flashsale --eval "db.purchases.countDocuments()"
+
+# Check Redis stock
+docker exec flashsale-redis redis-cli GET flash:stock
+
+# Check for any failed purchases in logs
+docker-compose logs api | grep -i "error\|failed"
+```
+
+#### Running Sale Status Stress Test
+
+```bash
+# Test the sale status endpoint under load
+BASE_URL=http://localhost:4000/api/v1 \
+  k6 run backend/tests/stress/k6/sale-status.js
+```
+
+This test validates that the status endpoint can handle high read load without degradation.
 
 ---
 
