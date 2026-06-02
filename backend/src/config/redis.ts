@@ -18,22 +18,37 @@ local user_key  = KEYS[2]
 local sale_id   = ARGV[1]
 local ttl       = tonumber(ARGV[2])
 
+-- Check if user already purchased
 local already = redis.call('GET', user_key)
 if already then
   return {0, 'already_purchased'}
 end
 
+-- Get current stock
 local stock = redis.call('GET', stock_key)
-if stock == false or tonumber(stock) == nil then
+if stock == false then
   return {0, 'no_stock_key'}
 end
-if tonumber(stock) <= 0 then
+
+-- Parse stock as number
+local stock_num = tonumber(stock)
+if stock_num == nil then
+  return {0, 'invalid_stock'}
+end
+
+-- Check if stock is available
+if stock_num <= 0 then
   return {0, 'sold_out'}
 end
 
-redis.call('DECR', stock_key)
+-- Decrement stock atomically
+local new_stock = redis.call('DECR', stock_key)
+
+-- Set user lock
 redis.call('SET', user_key, sale_id, 'EX', ttl)
-return {1, 'reserved'}
+
+-- Return success
+return {1, 'reserved', new_stock}
 `;
 
 /**
@@ -55,7 +70,7 @@ export interface RedisClient extends Redis {
     userKey: string,
     saleId: string,
     ttlSeconds: string | number,
-  ): Promise<[number, string]>;
+  ): Promise<[number, string, number]>;
   rollbackPurchase(stockKey: string, userKey: string): Promise<number>;
 }
 

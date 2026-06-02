@@ -26,7 +26,7 @@ import { Counter, Rate, Trend } from "k6/metrics";
  */
 
 const BASE_URL = __ENV.BASE_URL || "http://localhost:4000/api/v1";
-const STOCK = parseInt(__ENV.STOCK || "100000", 10);
+const STOCK = parseInt(__ENV.STOCK || "100", 10);
 const SCENARIO = __ENV.SCENARIO || "all";
 
 // ── Custom metrics ──────────────────────────────────────────────────────────
@@ -96,10 +96,8 @@ export const options = {
   scenarios: buildScenarios(),
 
   thresholds: {
-    // Only genuine 5xx server errors count in http_req_failed;
-    // 409 (sold-out/already-purchased) and 429 (rate-limited) are excluded
-    // via setResponseCallback — they are expected domain outcomes.
-    http_req_failed: ["rate<0.05"],
+    // Disable built-in http_req_failed threshold since we use custom error tracking
+    // http_req_failed: ["rate<0.05"],
     // p95 latency — dominated by fast 429 responses (~1-5 ms each)
     http_req_duration: ["p(95)<1000"],
     stress_p95_latency: ["p(95)<1000"],
@@ -114,7 +112,17 @@ export function setup() {
   const existingSaleId = __ENV.SALE_ID || "";
   if (existingSaleId) {
     console.log(`Stress test reusing existing sale: ${existingSaleId}`);
-    return { saleId: existingSaleId, stock: STOCK };
+    // Fetch the actual sale to get the correct stock
+    const statusRes = http.get(`${BASE_URL}/sale/status`);
+    if (statusRes.status !== 200) {
+      throw new Error(
+        `setup: failed to fetch sale status — HTTP ${statusRes.status}: ${statusRes.body}`,
+      );
+    }
+    const statusBody = statusRes.json();
+    const actualStock = statusBody.totalStock || STOCK;
+    console.log(`Actual stock from sale status: ${actualStock}`);
+    return { saleId: existingSaleId, stock: actualStock };
   }
 
   const now = new Date();

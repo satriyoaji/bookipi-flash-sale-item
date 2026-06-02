@@ -36,7 +36,16 @@ export class SeedFlashSale {
       endTime: input.endTime,
     });
 
+    // Initialize stock in Redis immediately after sale creation
     await this.stockService.initStock(sale.id, input.totalStock);
+
+    // Verify the stock was set correctly
+    const verifyStock = await this.stockService.getStock(sale.id);
+    if (verifyStock !== input.totalStock) {
+      throw new Error(
+        `Stock verification failed: expected ${input.totalStock}, got ${verifyStock}`,
+      );
+    }
 
     logger.info(
       { saleId: sale.id, totalStock: input.totalStock },

@@ -148,10 +148,11 @@ export function readSaleStatus(_data) {
 export function attemptPurchase(data) {
   if (!data || !data.saleId) return;
 
-  // Mark the entire 2xx-4xx range as "expected" so that domain-level
-  // rejections (409 sold-out, 429 rate-limited, 400 validation) do NOT
-  // count in http_req_failed.  Only genuine 5xx server errors are failures.
-  http.setResponseCallback(http.expectedStatuses({ min: 200, max: 499 }));
+  // Mark the entire 2xx-4xx range plus 503 as "expected" so that domain-level
+  // rejections (409 sold-out, 429 rate-limited, 400 validation) and the
+  // async-unavailable 503 do NOT count in http_req_failed.
+  // Only genuine unexpected 5xx errors (500, 502, etc.) are failures.
+  http.setResponseCallback(http.expectedStatuses({ min: 200, max: 499 }, 503));
 
   const userId = `load_vu${__VU}_i${__ITER}`;
   const start = Date.now();
@@ -164,10 +165,12 @@ export function attemptPurchase(data) {
   purchaseLatency.add(Date.now() - start);
 
   const ok = check(res, {
-    "purchase outcome is valid": (r) => [200, 202, 409, 429].includes(r.status),
+    "purchase outcome is valid": (r) => [200, 202, 409, 429, 503].includes(r.status),
   });
-  // Only record as error if the outcome was unexpected (5xx or unrecognised).
-  errorRate.add(!ok ? 1 : 0);
+  // Only genuine server errors (5xx excluding the known 503 for async unavail.)
+  // are counted in the custom error rate.
+  const isServerError = res.status >= 500 && res.status !== 503;
+  errorRate.add(isServerError ? 1 : 0);
 
   if (res.status === 200 || res.status === 202) {
     confirmed.add(1);

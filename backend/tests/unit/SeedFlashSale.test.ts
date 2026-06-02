@@ -1,14 +1,14 @@
-import { SeedFlashSale } from '../../src/application/use-cases/SeedFlashSale';
-import { FlashSale } from '../../src/domain/entities/FlashSale';
-import { IFlashSaleRepository } from '../../src/domain/repositories/IFlashSaleRepository';
-import { IPurchaseRepository } from '../../src/domain/repositories/IPurchaseRepository';
-import { IStockService } from '../../src/application/services/StockService';
+import { SeedFlashSale } from "../../src/application/use-cases/SeedFlashSale";
+import { FlashSale } from "../../src/domain/entities/FlashSale";
+import { IFlashSaleRepository } from "../../src/domain/repositories/IFlashSaleRepository";
+import { IPurchaseRepository } from "../../src/domain/repositories/IPurchaseRepository";
+import { IStockService } from "../../src/application/services/StockService";
 
-jest.mock('../../src/config/redis', () => ({
+jest.mock("../../src/config/redis", () => ({
   getRedisClient: jest.fn(),
 }));
 
-import { getRedisClient } from '../../src/config/redis';
+import { getRedisClient } from "../../src/config/redis";
 
 function makeSaleRepo(sale: FlashSale): jest.Mocked<IFlashSaleRepository> {
   return {
@@ -28,10 +28,10 @@ function makePurchaseRepo(): jest.Mocked<IPurchaseRepository> {
   };
 }
 
-function makeStockService(): jest.Mocked<IStockService> {
+function makeStockService(totalStock = 100): jest.Mocked<IStockService> {
   return {
     initStock: jest.fn().mockResolvedValue(undefined),
-    getStock: jest.fn(),
+    getStock: jest.fn().mockResolvedValue(totalStock),
     reserve: jest.fn(),
     rollback: jest.fn(),
     cacheStatus: jest.fn(),
@@ -40,19 +40,19 @@ function makeStockService(): jest.Mocked<IStockService> {
   };
 }
 
-describe('SeedFlashSale use case', () => {
+describe("SeedFlashSale use case", () => {
   const now = Date.now();
   const input = {
-    productName: 'Limited Widget',
+    productName: "Limited Widget",
     totalStock: 100,
     startTime: new Date(now - 1000),
     endTime: new Date(now + 60_000),
   };
 
-  it('creates a flash sale and initializes stock', async () => {
+  it("creates a flash sale and initializes stock", async () => {
     const sale = new FlashSale({
-      id: 'sale1',
-      productName: 'Limited Widget',
+      id: "sale1",
+      productName: "Limited Widget",
       totalStock: 100,
       startTime: input.startTime,
       endTime: input.endTime,
@@ -68,28 +68,32 @@ describe('SeedFlashSale use case', () => {
     const flashSaleRepo = makeSaleRepo(sale);
     const purchaseRepo = makePurchaseRepo();
     const stockService = makeStockService();
-    const useCase = new SeedFlashSale(flashSaleRepo, purchaseRepo, stockService);
+    const useCase = new SeedFlashSale(
+      flashSaleRepo,
+      purchaseRepo,
+      stockService,
+    );
 
     const result = await useCase.execute(input);
 
     expect(flashSaleRepo.deleteAll).toHaveBeenCalled();
     expect(purchaseRepo.deleteAll).toHaveBeenCalled();
     expect(flashSaleRepo.create).toHaveBeenCalledWith(input);
-    expect(stockService.initStock).toHaveBeenCalledWith('sale1', 100);
-    expect(result.id).toBe('sale1');
+    expect(stockService.initStock).toHaveBeenCalledWith("sale1", 100);
+    expect(result.id).toBe("sale1");
   });
 
-  it('clears stale Redis keys before creating the sale', async () => {
+  it("clears stale Redis keys before creating the sale", async () => {
     const sale = new FlashSale({
-      id: 'sale2',
-      productName: 'Widget',
+      id: "sale2",
+      productName: "Widget",
       totalStock: 50,
       startTime: input.startTime,
       endTime: input.endTime,
       createdAt: new Date(now),
     });
 
-    const staleKeys = ['flash:old:stock', 'purchase:result:u1:old'];
+    const staleKeys = ["flash:old:stock", "purchase:result:u1:old"];
     const redisMock = {
       keys: jest.fn().mockResolvedValue(staleKeys),
       del: jest.fn().mockResolvedValue(2),
@@ -98,18 +102,22 @@ describe('SeedFlashSale use case', () => {
 
     const flashSaleRepo = makeSaleRepo(sale);
     const purchaseRepo = makePurchaseRepo();
-    const stockService = makeStockService();
-    const useCase = new SeedFlashSale(flashSaleRepo, purchaseRepo, stockService);
+    const stockService = makeStockService(50);
+    const useCase = new SeedFlashSale(
+      flashSaleRepo,
+      purchaseRepo,
+      stockService,
+    );
 
     await useCase.execute({ ...input, totalStock: 50 });
 
     expect(redisMock.del).toHaveBeenCalled();
   });
 
-  it('does not call del when no stale keys exist', async () => {
+  it("does not call del when no stale keys exist", async () => {
     const sale = new FlashSale({
-      id: 'sale3',
-      productName: 'Widget',
+      id: "sale3",
+      productName: "Widget",
       totalStock: 50,
       startTime: input.startTime,
       endTime: input.endTime,
@@ -124,8 +132,12 @@ describe('SeedFlashSale use case', () => {
 
     const flashSaleRepo = makeSaleRepo(sale);
     const purchaseRepo = makePurchaseRepo();
-    const stockService = makeStockService();
-    const useCase = new SeedFlashSale(flashSaleRepo, purchaseRepo, stockService);
+    const stockService = makeStockService(50);
+    const useCase = new SeedFlashSale(
+      flashSaleRepo,
+      purchaseRepo,
+      stockService,
+    );
 
     await useCase.execute({ ...input, totalStock: 50 });
 
